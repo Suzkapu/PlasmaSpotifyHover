@@ -44,7 +44,11 @@ def write_credentials(client_id, refresh_token, scopes):
         Path(name).unlink(missing_ok=True)
 
 
-def authorize(client_id):
+class SignInRequired(ValueError):
+    pass
+
+
+def authorize(client_id, *, from_panel=False):
     # https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow
     verifier = secrets.token_urlsafe(64)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -84,7 +88,11 @@ def authorize(client_id):
         server.timeout = 1
         consent_url = f"{ACCOUNTS}/authorize?{query}"
         print(f"Approve Spotify access in your browser. If it does not open, visit:\n{consent_url}", flush=True)
-        open_browser(consent_url)
+        if from_panel:
+            if not webbrowser.open_new(consent_url):
+                raise ValueError("Could not open Spotify sign-in in your browser.")
+        else:
+            open_browser(consent_url)
         deadline = time.monotonic() + 180
         while not result and time.monotonic() < deadline:
             server.handle_request()
@@ -164,7 +172,7 @@ def library_action(action, uri):
         credentials = json.loads(CREDENTIALS.read_text())
         scopes = credentials.get("scope", "")
         if not has_library_scopes(scopes):
-            raise ValueError("Run ./install.sh to approve Spotify library read access.")
+            raise SignInRequired("Approve Spotify library access again.")
         try:
             token = token_request(
                 grant_type="refresh_token",
@@ -173,7 +181,7 @@ def library_action(action, uri):
             )
         except HTTPError as error:
             if error.code in (400, 401):
-                raise ValueError("Spotify authorization expired. Run ./install.sh reconnect.") from None
+                raise SignInRequired("Spotify authorization expired.") from None
             raise
         if token.get("refresh_token"):
             write_credentials(credentials["client_id"], token["refresh_token"], scopes)
@@ -206,6 +214,7 @@ def main():
         commands.add_parser(action).add_argument("uri")
     commands.add_parser("connect")
     commands.add_parser("reconnect")
+    commands.add_parser("reconnect-panel")
     args = parser.parse_args()
     try:
         if hasattr(args, "uri") and not re.fullmatch(r"spotify:track:[a-zA-Z0-9]{22}", args.uri):
@@ -213,11 +222,19 @@ def main():
         CONFIG.mkdir(mode=0o700, parents=True, exist_ok=True)
         if args.action == "auth":
             authorize(valid_client_id(args.client_id))
+        elif args.action == "reconnect-panel":
+            credentials = json.loads(CREDENTIALS.read_text())
+            authorize(valid_client_id(credentials["client_id"]), from_panel=True)
         elif args.action in {"connect", "reconnect"}:
             connect(force=args.action == "reconnect")
         else:
             print(int(library_action(args.action, args.uri)))
+    except SignInRequired as error:
+        print(error, file=sys.stderr)
+        return 3
     except HTTPError as error:
+        if hasattr(args, "uri") and error.code == 401:
+            return 3
         print(f"Spotify returned HTTP {error.code}.", file=sys.stderr)
         return 1
     except (OSError, ValueError, KeyError, EOFError) as error:

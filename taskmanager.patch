@@ -19,19 +19,22 @@ index 6848151..7ffdc1d 100644
                        Qt::Quick
                        Plasma::Activities
 diff --git a/applets/taskmanager/backend.h b/applets/taskmanager/backend.h
-index f95faee..c37419f 100644
+index f95faee..ae72252 100644
 --- a/applets/taskmanager/backend.h
 +++ b/applets/taskmanager/backend.h
-@@ -51,6 +51,17 @@ public:
+@@ -51,6 +51,20 @@ public:
      Q_PROPERTY(bool hasActiveTask READ hasActiveTask WRITE setHasActiveTask NOTIFY hasActiveTaskChanged)
      Q_PROPERTY(bool showsOnlyCurrentScreen READ showsOnlyCurrentScreen WRITE setShowsOnlyCurrentScreen NOTIFY showsOnlyCurrentScreenChanged)
  
 +    Q_PROPERTY(bool spotifyBusy READ spotifyBusy NOTIFY spotifyStatusChanged)
++    Q_PROPERTY(bool spotifyNeedsSignIn READ spotifyNeedsSignIn NOTIFY spotifyStatusChanged)
 +    Q_PROPERTY(int spotifyRequest READ spotifyRequest NOTIFY spotifyStatusChanged)
 +    Q_PROPERTY(int spotifyLiked READ spotifyLiked NOTIFY spotifyStatusChanged)
 +    Q_PROPERTY(QString spotifyStatus READ spotifyStatus NOTIFY spotifyStatusChanged)
 +
 +    bool spotifyBusy() const { return m_spotifyBusy; }
++    bool spotifyNeedsSignIn() const { return m_spotifyNeedsSignIn; }
++    Q_INVOKABLE void signInToSpotify();
 +    int spotifyRequest() const { return m_spotifyRequest; }
 +    int spotifyLiked() const { return m_spotifyLiked; }
 +    QString spotifyStatus() const { return m_spotifyStatus; }
@@ -40,20 +43,23 @@ index f95faee..c37419f 100644
      explicit Backend(QObject *parent = nullptr);
      ~Backend() override;
  
-@@ -78,6 +89,8 @@ public:
+@@ -78,6 +92,9 @@ public:
      void setShowsOnlyCurrentScreen(bool shows);
  
  Q_SIGNALS:
 +    void spotifyStatusChanged();
++    void spotifySignedIn();
 +
      void addLauncher(const QUrl &url) const;
  
      void showAllPlaces();
-@@ -106,6 +119,12 @@ private:
+@@ -106,6 +123,14 @@ private:
  
      QVariantList systemSettingsActions(QObject *parent) const;
  
 +    void finishSpotifyRequest(int liked, const QString &message = {});
++    void runSpotifyHelper(const QStringList &arguments, bool signingIn = false);
++    bool m_spotifyNeedsSignIn = false;
 +    bool m_spotifyBusy = false;
 +    int m_spotifyRequest = 0;
 +    int m_spotifyLiked = -1;
@@ -63,7 +69,7 @@ index f95faee..c37419f 100644
      KActivities::Consumer *m_activitiesConsumer = nullptr;
  
 diff --git a/applets/taskmanager/qml/ToolTipInstance.qml b/applets/taskmanager/qml/ToolTipInstance.qml
-index 7c5f245..b36c3ce 100644
+index 7c5f245..7232aca 100644
 --- a/applets/taskmanager/qml/ToolTipInstance.qml
 +++ b/applets/taskmanager/qml/ToolTipInstance.qml
 @@ -18,6 +18,7 @@ import org.kde.plasma.plasmoid
@@ -74,7 +80,7 @@ index 7c5f245..b36c3ce 100644
  import org.kde.kirigami as Kirigami
  import org.kde.kwindowsystem
  
-@@ -377,6 +378,161 @@ ColumnLayout {
+@@ -377,6 +378,177 @@ ColumnLayout {
          source: "PlayerController.qml"
      }
  
@@ -94,7 +100,7 @@ index 7c5f245..b36c3ce 100644
 +        property int likeRequest: 0
 +        readonly property bool hasLikeResult: likeRequest > 0 && likeRequest === backend.spotifyRequest
 +        readonly property int liked: hasLikeResult ? backend.spotifyLiked : -1
-+        readonly property string likeStatus: hasLikeResult ? backend.spotifyStatus : ""
++        readonly property string likeStatus: (hasLikeResult || backend.spotifyNeedsSignIn) ? backend.spotifyStatus : ""
 +
 +        onTrackRevisionChanged: refreshLike()
 +        onVisibleChanged: refreshLike()
@@ -114,10 +120,17 @@ index 7c5f245..b36c3ce 100644
 +            needsLikeCheck = true;
 +        }
 +
++        Connections {
++            target: backend
++            function onSpotifySignedIn() {
++                spotifyControls.refreshLike();
++            }
++        }
++
 +        Timer {
 +            interval: 100
 +            running: seekSlider.visible && spotifyControls.track.length > 0
-+                && spotifyControls.needsLikeCheck && !backend.spotifyBusy
++                && spotifyControls.needsLikeCheck && !backend.spotifyBusy && !backend.spotifyNeedsSignIn
 +            onTriggered: {
 +                spotifyControls.needsLikeCheck = false;
 +                spotifyControls.likeRequest = backend.requestSpotifyLike(spotifyControls.track, spotifyControls.artist, -1);
@@ -201,7 +214,7 @@ index 7c5f245..b36c3ce 100644
 +            Layout.minimumWidth: Kirigami.Units.iconSizes.medium + Kirigami.Units.smallSpacing * 2
 +            Layout.minimumHeight: Kirigami.Units.iconSizes.medium + Kirigami.Units.smallSpacing * 2
 +            font.pixelSize: Kirigami.Units.iconSizes.medium
-+            visible: seekSlider.visible
++            visible: seekSlider.visible && !backend.spotifyNeedsSignIn && spotifyControls.liked >= 0
 +            text: spotifyControls.liked === 1 ? "♥" : "♡"
 +            enabled: spotifyControls.track.length > 0 && !spotifyControls.needsLikeCheck && !backend.spotifyBusy
 +            Accessible.name: {
@@ -219,6 +232,15 @@ index 7c5f245..b36c3ce 100644
 +                const desired = spotifyControls.liked < 0 ? -1 : 1 - spotifyControls.liked;
 +                spotifyControls.likeRequest = backend.requestSpotifyLike(spotifyControls.track, spotifyControls.artist, desired);
 +            }
++        }
++        PlasmaComponents3.ToolButton {
++            visible: seekSlider.visible && backend.spotifyNeedsSignIn
++            enabled: !backend.spotifyBusy
++            text: i18n("Sign in")
++            Accessible.name: i18n("Sign in to Spotify")
++            PlasmaComponents3.ToolTip.text: Accessible.name
++            PlasmaComponents3.ToolTip.visible: hovered
++            onClicked: backend.signInToSpotify()
 +        }
 +    }
 +

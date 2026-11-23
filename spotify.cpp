@@ -16,18 +16,12 @@
 
 int Backend::requestSpotifyLike(const QString &title, const QString &artist, int desired)
 {
-    if (m_spotifyBusy || desired < -1 || desired > 1) {
+    if (m_spotifyBusy || m_spotifyNeedsSignIn || desired < -1 || desired > 1) {
         return 0;
     }
     const int requestId = ++m_spotifyRequest;
     // Keep the last confirmed state visible while a write is pending.
     m_spotifyLiked = desired < 0 ? -1 : 1 - desired;
-    const auto helper = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("plasma-spotify-hover/spotify-library.py"));
-    if (helper.isEmpty()) {
-        finishSpotifyRequest(-1, i18n("Install the Spotify library helper first"));
-        return requestId;
-    }
-
     m_spotifyBusy = true;
     m_spotifyStatus.clear();
     Q_EMIT spotifyStatusChanged();
@@ -38,7 +32,7 @@ int Backend::requestSpotifyLike(const QString &title, const QString &artist, int
                                                   QStringLiteral("Get"));
     request << QStringLiteral("org.mpris.MediaPlayer2.Player") << QStringLiteral("Metadata");
     auto watcher = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(request, 3000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, title, artist, helper, desired](QDBusPendingCallWatcher *watcher) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, title, artist, desired](QDBusPendingCallWatcher *watcher) {
         const QDBusPendingReply<QDBusVariant> reply = *watcher;
         watcher->deleteLater();
         if (reply.isError()) {
@@ -69,31 +63,65 @@ int Backend::requestSpotifyLike(const QString &title, const QString &artist, int
             return;
         }
 
-        auto process = new QProcess(this);
-        auto timeout = new QTimer(process);
-        timeout->setSingleShot(true);
-        connect(timeout, &QTimer::timeout, process, &QProcess::kill);
-        connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) {
-                finishSpotifyRequest(-1, i18n("Could not start the Spotify library helper"));
-                process->deleteLater();
-            }
-        });
-        connect(process, &QProcess::finished, this, [this, process](int code, QProcess::ExitStatus status) {
-            const auto detail = QString::fromUtf8(process->readAllStandardError()).trimmed().left(180);
-            const auto result = process->readAllStandardOutput().trimmed();
-            if (status == QProcess::NormalExit && code == 0 && (result == "0" || result == "1")) {
-                finishSpotifyRequest(result == "1" ? 1 : 0);
-            } else {
-                finishSpotifyRequest(-1, detail.isEmpty() ? i18n("Could not update Spotify Liked Songs") : detail);
-            }
-            process->deleteLater();
-        });
         const auto action = desired < 0 ? QStringLiteral("status") : (desired == 1 ? QStringLiteral("save") : QStringLiteral("remove"));
-        process->start(QStringLiteral("python3"), {helper, action, QStringLiteral("spotify:track:") + match.captured(1)});
-        timeout->start(20000);
+        runSpotifyHelper({action, QStringLiteral("spotify:track:") + match.captured(1)});
     });
     return requestId;
+}
+
+void Backend::signInToSpotify()
+{
+    if (m_spotifyBusy || !m_spotifyNeedsSignIn) {
+        return;
+    }
+
+    m_spotifyBusy = true;
+    m_spotifyStatus = i18n("Finish signing in to Spotify in your browser.");
+    Q_EMIT spotifyStatusChanged();
+    runSpotifyHelper({QStringLiteral("reconnect-panel")}, true);
+}
+
+void Backend::runSpotifyHelper(const QStringList &arguments, bool signingIn)
+{
+    const auto helper = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("plasma-spotify-hover/spotify-library.py"));
+    if (helper.isEmpty()) {
+        finishSpotifyRequest(-1, i18n("Install the Spotify library helper first"));
+        return;
+    }
+
+    auto process = new QProcess(this);
+    auto timeout = new QTimer(process);
+    timeout->setSingleShot(true);
+    connect(timeout, &QTimer::timeout, process, &QProcess::kill);
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            finishSpotifyRequest(-1, i18n("Could not start the Spotify library helper"));
+            process->deleteLater();
+        }
+    });
+    connect(process, &QProcess::finished, this, [this, process, signingIn](int code, QProcess::ExitStatus status) {
+        const auto detail = QString::fromUtf8(process->readAllStandardError()).trimmed().left(180);
+        const auto result = process->readAllStandardOutput().trimmed();
+        const bool success = status == QProcess::NormalExit && code == 0;
+        if (signingIn && success) {
+            m_spotifyNeedsSignIn = false;
+            finishSpotifyRequest(-1);
+            Q_EMIT spotifySignedIn();
+        } else if (!signingIn && status == QProcess::NormalExit && code == 3) {
+            m_spotifyNeedsSignIn = true;
+            finishSpotifyRequest(-1, i18n("Sign in to Spotify again."));
+        } else if (success && (result == "0" || result == "1")) {
+            finishSpotifyRequest(result == "1" ? 1 : 0);
+        } else {
+            const auto fallback = signingIn ? i18n("Could not finish Spotify sign-in") : i18n("Could not update Spotify Liked Songs");
+            finishSpotifyRequest(-1, detail.isEmpty() ? fallback : detail);
+        }
+        process->deleteLater();
+    });
+    auto command = arguments;
+    command.prepend(helper);
+    process->start(QStringLiteral("python3"), command);
+    timeout->start(signingIn ? 200000 : 20000);
 }
 
 void Backend::finishSpotifyRequest(int liked, const QString &message)
