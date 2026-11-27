@@ -5,20 +5,35 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/plasma-spotify-hover"
 drop_in="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasma-plasmashell.service.d/90-spotify-hover.conf"
 
+source ./plasma-versions.sh
+
+publish_plugin() {
+    local key=$1 plugin_dir temp
+    local plugin="plasma/applets/org.kde.plasma.taskmanager.so"
+    ./build.sh
+    if [[ "$(plasma_key)" != "$key" ]]; then
+        echo "Plasma packages changed during the build. Retry with the new versions." >&2
+        return 1
+    fi
+    plugin_dir="$data_dir/builds/$key/plasma/applets"
+    mkdir -p -- "$plugin_dir"
+    temp=$(mktemp -- "$plugin_dir/.taskmanager.XXXXXX")
+    if ! install -m755 "build/$key/plugins/$plugin" "$temp" ||
+        ! mv -fT -- "$temp" "$plugin_dir/org.kde.plasma.taskmanager.so"; then
+        rm -f -- "$temp"
+        return 1
+    fi
+}
+
 case "${1:-enable}" in
     enable|reconnect)
-        plugin="$PWD/build/cmake/plugins/plasma/applets/org.kde.plasma.taskmanager.so"
-        if ! pacman -Q plasma-desktop plasma-workspace | awk '$2 !~ /^6\.8\.2-/ { exit 1 } END { if (NR != 2) exit 1 }'; then
-            echo "This build requires Plasma Desktop and Workspace 6.8.2." >&2
-            exit 1
-        fi
-        if [[ "$data_dir" == *['"%\$']* || "$data_dir" == *$'\n'* ]]; then
-            echo "Unsupported characters in the plugin install path." >&2
-            exit 1
-        fi
-        if [[ ! -f "$plugin" ]]; then
-            ./build.sh
-        fi
+        for path in "$data_dir" "$PWD"; do
+            if [[ "$path" == *['"%\$']* || "$path" == *$'\n'* ]]; then
+                echo "Unsupported characters in the installation or project path." >&2
+                exit 1
+            fi
+        done
+        publish_plugin "$(plasma_key)"
 
         auth_command=connect
         if [[ "${1:-}" == reconnect ]]; then
@@ -26,11 +41,22 @@ case "${1:-enable}" in
         fi
         python3 spotify-library.py "$auth_command"
 
-        install -Dm755 "$plugin" "$data_dir/plugins/plasma/applets/org.kde.plasma.taskmanager.so"
         install -Dm644 spotify-library.py "$data_dir/spotify-library.py"
+        install -Dm644 plasma-versions.sh "$data_dir/plasma-versions.sh"
         install -Dm755 launch-plasma.sh "$data_dir/launch-plasma.sh"
         mkdir -p -- "$(dirname -- "$drop_in")"
-        printf '[Service]\nExecStart=\nExecStart="%s/launch-plasma.sh"\n' "$data_dir" > "$drop_in"
+        printf '[Service]\nExecStart=\nExecStart="%s/launch-plasma.sh" "%s"\n' "$data_dir" "$PWD" > "$drop_in"
+        ;;
+    refresh)
+        [[ -f "$drop_in" ]] || exit 0
+        key=$(plasma_key)
+        if [[ ! -f "$data_dir/builds/$key/plasma/applets/org.kde.plasma.taskmanager.so" ]]; then
+            publish_plugin "$key"
+            if [[ -f "$drop_in" ]]; then
+                systemctl --user --no-block try-restart plasma-plasmashell.service
+            fi
+        fi
+        exit 0
         ;;
     disable)
         rm -f -- "$drop_in"

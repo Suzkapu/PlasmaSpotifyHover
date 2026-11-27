@@ -1,6 +1,6 @@
 # Plasma Spotify Hover
 
-A patch for KDE Plasma Desktop 6.8.2 that adds a timeline and a heart to the existing Spotify taskbar hover preview. The timeline uses the MPRIS player Plasma already matches to the task. Click or drag to seek, or use the arrow keys when the slider has focus. A filled heart means the song is in your Spotify Liked Songs. Click the outline to save it or the filled heart to remove it.
+A patch for KDE Plasma Desktop that adds a timeline and a heart to the existing Spotify taskbar hover preview. The timeline uses the MPRIS player Plasma already matches to the task. Click or drag to seek, or use the arrow keys when the slider has focus. A filled heart means the song is in your Spotify Liked Songs. Click the outline to save it or the filled heart to remove it.
 
 ## Install on CachyOS
 
@@ -10,13 +10,17 @@ From this project directory, run:
 ./install.sh
 ```
 
-The installer uses the local build if present and builds the plugin if needed. It opens your [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) for first-time setup. Create or select an app with Web API access, add the loopback redirect URI printed in the terminal, and paste the app’s Client ID into the installer. Spotify requires Premium for Development Mode app owners.
+The installer builds the plugin against your installed Plasma version. It opens your [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) for first-time setup. Create or select an app with Web API access, add the loopback redirect URI printed in the terminal, and paste the app’s Client ID into the installer. Spotify requires Premium for Development Mode app owners.
 
 The installer then opens Spotify’s consent page. Approve library access in your browser. After authorization succeeds, the installer puts the helper and plugin in your user data directory, enables the override, and restarts Plasma. The panel and desktop may briefly disappear during the restart. The installer reuses your existing Client ID and asks for library read access once if you are upgrading from the save-only version. If your Spotify session expires, click the sign-in button that replaces the heart in the hover preview. Finish signing in and approving access in your browser. The heart returns when the preview refreshes your Liked Songs status. To configure a different developer app, run `./install.sh reconnect`.
 
 Play a song and hover over the Spotify taskbar entry. Keep **Show media and volume controls in tooltip** enabled in Task Manager settings. Seeking works locally. The heart targets tracks in the native Spotify Linux client. Local files, ads, and episodes may lack a usable track URI.
 
-The installer targets Plasma 6.8.2 and the standard `plasma-plasmashell.service` user unit. The launcher falls back to the distro plugin when the installed Plasma version changes. Building from source requires Git, GNU patch, CMake, Ninja, a C++ compiler, `extra-cmake-modules`, Qt 6, and the KDE libraries listed in [CMakeLists.txt](CMakeLists.txt).
+## Plasma upgrades
+
+Keep this checkout in place after installing. On the next Plasma start after a tracked package changes, the launcher starts KDE’s stock panel and rebuilds the plugin in the background against the matching upstream KDE tag. If the build succeeds, Plasma reloads once to load the new plugin. If the patch no longer applies or the build fails, the stock panel stays active. See rebuild logs with `journalctl --user -u plasma-spotify-hover-rebuild.service`.
+
+Tested with Plasma 6.8.3 on CachyOS and the standard `plasma-plasmashell.service` user unit. Rebuilding requires network access for uncached source tags, Git, CMake, Ninja, a C++ compiler, and the Qt and KDE libraries listed in [CMakeLists.txt](CMakeLists.txt). If Extra CMake Modules is missing, the builder fetches the matching KDE Frameworks release into the checkout’s build directory.
 
 ## Disable
 
@@ -28,7 +32,7 @@ This removes the Plasma service override and reloads the shell. The Spotify refr
 
 ## Implementation notes
 
-- Plasma 6.8.2 packages the QML tooltip in a compiled Task Manager plugin shared by Task Manager and Icons-Only Task Manager. The patch applies to the [matching KDE source](https://github.com/KDE/plasma-desktop/tree/v6.8.2/applets/taskmanager).
+- Plasma packages the QML tooltip in a compiled Task Manager plugin shared by Task Manager and Icons-Only Task Manager. The patch applies to the [matching KDE source](https://github.com/KDE/plasma-desktop/tree/v6.8.2/applets/taskmanager).
 - Seeking follows KDE’s [Media Controller implementation](https://github.com/KDE/plasma-workspace/blob/v6.8.2/applets/mediacontroller/ExpandedRepresentation.qml) and the [MPRIS interface](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html).
 - The [Spotify library status API](https://developer.spotify.com/documentation/web-api/reference/check-library-contains) supplies the heart state. The [remove endpoint](https://developer.spotify.com/documentation/web-api/reference/remove-library-items) handles unliking. The GNOME [Spotify Controller](https://github.com/NarkAgni/spotify-controller/blob/640d3f6a5fe26e78bb75a58c64538ec1804ca7e0/core/playlist.js) was reviewed for comparison. Its heart stores favorites locally. This project implements the account save using Spotify’s [Save Items to Library](https://developer.spotify.com/documentation/web-api/reference/save-library-items) endpoint.
 

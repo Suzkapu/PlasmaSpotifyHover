@@ -16,7 +16,7 @@ include(ECMQtDeclareLoggingCategory)
 
 find_package(Qt6 6.11 REQUIRED COMPONENTS Core Quick DBus)
 find_package(KF6 6.30 REQUIRED COMPONENTS Config CoreAddons GlobalAccel I18n KIO Notifications Service WindowSystem XmlGui)
-find_package(Plasma 6.8.2 EXACT REQUIRED)
+find_package(Plasma "${EXPECTED_PLASMA_VERSION}" EXACT REQUIRED)
 find_package(PlasmaActivities 6.8 REQUIRED)
 find_package(PlasmaActivitiesStats 6.8 REQUIRED)
 find_package(KSysGuard REQUIRED)

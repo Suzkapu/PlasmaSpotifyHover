@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
-# Fall back to the distro plugin after a Plasma version upgrade.
-if pacman -Q plasma-desktop plasma-workspace | awk '$2 !~ /^6\.8\.2-/ { exit 1 } END { if (NR != 2) exit 1 }'; then
-    plugin_dir="$(dirname -- "${BASH_SOURCE[0]}")/plugins"
-    export QT_PLUGIN_PATH="$plugin_dir${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+data_dir="$(dirname -- "${BASH_SOURCE[0]}")"
+source "$data_dir/plasma-versions.sh"
+project=$1
+
+if key=$(plasma_key); then
+    plugin_dir="$data_dir/builds/$key"
+    if [[ -f "$plugin_dir/plasma/applets/org.kde.plasma.taskmanager.so" ]]; then
+        export QT_PLUGIN_PATH="$plugin_dir${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
+    elif [[ -x "$project/install.sh" ]]; then
+        # Start the stock panel immediately while a separate service builds the replacement.
+        systemd-run --user --no-block --collect --unit=plasma-spotify-hover-rebuild \
+            --expand-environment=no --property=Type=exec --property=RuntimeMaxSec=10min \
+            "$project/install.sh" refresh
+    fi
 fi
+
 exec /usr/bin/plasmashell --no-respawn
