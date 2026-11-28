@@ -30,7 +30,7 @@ index 6848151..7ffdc1d 100644
                        Qt::Quick
                        Plasma::Activities
 diff --git a/applets/taskmanager/backend.h b/applets/taskmanager/backend.h
-index f95faee..a769ef1 100644
+index f95faee..79b3a51 100644
 --- a/applets/taskmanager/backend.h
 +++ b/applets/taskmanager/backend.h
 @@ -8,6 +8,8 @@
@@ -60,7 +60,7 @@ index f95faee..a769ef1 100644
 +    QString spotifyStatus() const { return m_spotifyStatus; }
 +    Q_INVOKABLE int requestSpotifyLike(const QString &playerName, const QString &title, const QString &artist, int desired);
 +    // Returns the MPRIS player whose D-Bus peer runs inside the given Flatpak app, or null.
-+    Q_INVOKABLE QObject *flatpakPlayer(QAbstractItemModel *players, const QString &appId) const;
++    Q_INVOKABLE QObject *flatpakPlayer(QAbstractItemModel *players, const QString &appId);
 +    // Last confirmed Liked Songs state per song, so a reopened tooltip can show the heart immediately.
 +    Q_INVOKABLE int cachedSpotifyLiked(const QString &key) const;
 +    Q_INVOKABLE void rememberSpotifyLiked(const QString &key, int liked);
@@ -78,7 +78,7 @@ index f95faee..a769ef1 100644
      void addLauncher(const QUrl &url) const;
  
      void showAllPlaces();
-@@ -106,6 +130,15 @@ private:
+@@ -106,6 +130,17 @@ private:
  
      QVariantList systemSettingsActions(QObject *parent) const;
  
@@ -90,12 +90,14 @@ index f95faee..a769ef1 100644
 +    int m_spotifyLiked = -1;
 +    QString m_spotifyStatus;
 +    QHash<QString, int> m_spotifyLikedCache;
++    // Flatpak app ID per player, keyed with the PID it was read for, so /proc is read once per player.
++    QHash<QObject *, std::pair<uint, QString>> m_flatpakAppIds;
 +
      QActionGroup *m_actionGroup = nullptr;
      KActivities::Consumer *m_activitiesConsumer = nullptr;
  
 diff --git a/applets/taskmanager/qml/ToolTipInstance.qml b/applets/taskmanager/qml/ToolTipInstance.qml
-index 7c5f245..4b57646 100644
+index 7c5f245..ab2563d 100644
 --- a/applets/taskmanager/qml/ToolTipInstance.qml
 +++ b/applets/taskmanager/qml/ToolTipInstance.qml
 @@ -18,6 +18,7 @@ import org.kde.plasma.plasmoid
@@ -106,7 +108,7 @@ index 7c5f245..4b57646 100644
  import org.kde.kirigami as Kirigami
  import org.kde.kwindowsystem
  
-@@ -377,6 +378,222 @@ ColumnLayout {
+@@ -377,6 +378,238 @@ ColumnLayout {
          source: "PlayerController.qml"
      }
  
@@ -126,6 +128,7 @@ index 7c5f245..4b57646 100644
 +            ? [player.objectName, artist, track].join("\n") : ""
 +        property string checkedLikeKey: ""
 +        property int cachedLiked: -1
++        property real lastLikeCheck: 0
 +        property int trackRevision: 0
 +        property bool needsLikeCheck: true
 +        property int likeRequest: 0
@@ -138,12 +141,15 @@ index 7c5f245..4b57646 100644
 +            || (likeRequest > 0 && likeRequest === backend.spotifyRequest && backend.spotifyBusy)
 +        readonly property string likeStatus: (hasLikeResult || backend.spotifyNeedsSignIn) ? backend.spotifyStatus : ""
 +
-+        // Only re-check Liked Songs for a different song. Plasma briefly hides the tooltip and
-+        // unsets its player while hovering, and resetting then would make the heart flicker.
-+        onLikeKeyChanged: {
-+            if (likeKey.length > 0 && likeKey !== checkedLikeKey) {
-+                checkedLikeKey = likeKey;
-+                cachedLiked = backend.cachedSpotifyLiked(likeKey);
++        // Plasma briefly unsets the player while the tooltip opens. Ignore the empty key so that
++        // doesn't count as a new song, and show the remembered state while the check runs.
++        onLikeKeyChanged: syncLikeKey()
++        Component.onCompleted: syncLikeKey()
++        // Re-check when the tooltip shows, to catch likes made in the Spotify window. Plasma also
++        // hides and re-shows the tooltip for a moment on hover changes, so check at most every 3 s.
++        // A re-check keeps showing the remembered state, so the heart doesn't flicker.
++        onVisibleChanged: {
++            if (visible && likeKey.length > 0 && Date.now() - lastLikeCheck > 3000) {
 +                refreshLike();
 +            }
 +        }
@@ -156,6 +162,14 @@ index 7c5f245..4b57646 100644
 +        Layout.maximumWidth: headerItem.Layout.maximumWidth
 +        Layout.leftMargin: headerItem.Layout.margins
 +        Layout.rightMargin: headerItem.Layout.margins
++
++        function syncLikeKey(): void {
++            if (likeKey.length > 0 && likeKey !== checkedLikeKey) {
++                checkedLikeKey = likeKey;
++                cachedLiked = backend.cachedSpotifyLiked(likeKey);
++                refreshLike();
++            }
++        }
 +
 +        function refreshLike(): void {
 +            likeRequest = 0;
@@ -182,6 +196,7 @@ index 7c5f245..4b57646 100644
 +                && spotifyControls.needsLikeCheck && !backend.spotifyBusy && !backend.spotifyNeedsSignIn
 +            onTriggered: {
 +                spotifyControls.needsLikeCheck = false;
++                spotifyControls.lastLikeCheck = Date.now();
 +                spotifyControls.likeRequest = backend.requestSpotifyLike(spotifyControls.player?.objectName ?? "", spotifyControls.track, spotifyControls.artist, -1);
 +            }
 +        }
@@ -278,12 +293,15 @@ index 7c5f245..4b57646 100644
 +                    width: Kirigami.Units.iconSizes.smallMedium
 +                    height: width
 +                    sourceSize: Qt.size(width, height)
++                    // SVG reads 8-digit hex as #RRGGBBAA, but QML writes #AARRGGBB, so pass alpha separately.
 +                    readonly property color color: Kirigami.Theme.textColor
++                    readonly property string rgb: Qt.rgba(color.r, color.g, color.b, 1).toString()
 +                    source: "data:image/svg+xml;utf8," + encodeURIComponent(
 +                        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M 12 20.5 '
 +                        + 'C 5.5 15.5 2.5 12.4 2.5 8.6 C 2.5 5.7 4.8 3.5 7.6 3.5 C 9.4 3.5 11 4.4 12 5.9 '
 +                        + 'C 13 4.4 14.6 3.5 16.4 3.5 C 19.2 3.5 21.5 5.7 21.5 8.6 C 21.5 12.4 18.5 15.5 12 20.5 Z" '
-+                        + 'fill="' + (spotifyControls.liked === 1 ? color : "none") + '" stroke="' + color
++                        + 'fill="' + (spotifyControls.liked === 1 ? rgb : "none") + '" fill-opacity="' + color.a
++                        + '" stroke="' + rgb + '" stroke-opacity="' + color.a
 +                        + '" stroke-width="2" stroke-linejoin="round"/></svg>')
 +                }
 +            }
@@ -330,19 +348,33 @@ index 7c5f245..4b57646 100644
      Loader {
          id: volumeControls
 diff --git a/applets/taskmanager/qml/ToolTipDelegate.qml b/applets/taskmanager/qml/ToolTipDelegate.qml
-index 62ae305..6159432 100644
+index 62ae305..6df2fe4 100644
 --- a/applets/taskmanager/qml/ToolTipDelegate.qml
 +++ b/applets/taskmanager/qml/ToolTipDelegate.qml
-@@ -56,7 +56,12 @@ Loader {
+@@ -56,7 +56,25 @@ Loader {
      readonly property int tooltipInstanceMaximumWidth: Kirigami.Units.gridUnit * 16
  
      // These properties are required to make tooltip interactive when there is a player but no window is present.
+-    readonly property Mpris.PlayerContainer playerData: mpris2Source.playerForLauncherUrl(launcherUrl, pidParent)
 +    // Flatpak Spotify reports desktop entry "spotify" from behind a D-Bus proxy, so neither
 +    // the com.spotify.Client launcher nor the PID matches. Pick the player whose D-Bus peer
 +    // runs in the com.spotify.Client sandbox, so a native Spotify client is never chosen.
-     readonly property Mpris.PlayerContainer playerData: mpris2Source.playerForLauncherUrl(launcherUrl, pidParent)
-+        ?? (launcherUrl.toString().split("?")[0].toLowerCase().endsWith("com.spotify.client.desktop")
-+            ? backend.flatpakPlayer(mpris2Source, "com.spotify.Client") : null)
++    // playersRevision re-runs the lookup when players appear or disappear, such as Spotify starting
++    // after the tooltip first looked for it.
++    property int playersRevision: 0
++    readonly property Mpris.PlayerContainer playerData: {
++        void playersRevision;
++        return mpris2Source.playerForLauncherUrl(launcherUrl, pidParent)
++            ?? (launcherUrl.toString().split("?")[0].toLowerCase().endsWith("com.spotify.client.desktop")
++                ? backend.flatpakPlayer(mpris2Source, "com.spotify.Client") : null);
++    }
++
++    Connections {
++        target: mpris2Source
++        function onRowsInserted() { ++toolTipDelegate.playersRevision; }
++        function onRowsRemoved() { ++toolTipDelegate.playersRevision; }
++        function onModelReset() { ++toolTipDelegate.playersRevision; }
++    }
  
      LayoutMirroring.enabled: Application.layoutDirection === Qt.RightToLeft
      LayoutMirroring.childrenInherit: true
