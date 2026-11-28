@@ -97,7 +97,7 @@ index f95faee..79b3a51 100644
      KActivities::Consumer *m_activitiesConsumer = nullptr;
  
 diff --git a/applets/taskmanager/qml/ToolTipInstance.qml b/applets/taskmanager/qml/ToolTipInstance.qml
-index 7c5f245..ab2563d 100644
+index 7c5f245..5477ab8 100644
 --- a/applets/taskmanager/qml/ToolTipInstance.qml
 +++ b/applets/taskmanager/qml/ToolTipInstance.qml
 @@ -18,6 +18,7 @@ import org.kde.plasma.plasmoid
@@ -108,7 +108,7 @@ index 7c5f245..ab2563d 100644
  import org.kde.kirigami as Kirigami
  import org.kde.kwindowsystem
  
-@@ -377,6 +378,238 @@ ColumnLayout {
+@@ -377,6 +378,241 @@ ColumnLayout {
          source: "PlayerController.qml"
      }
  
@@ -137,6 +137,9 @@ index 7c5f245..ab2563d 100644
 +        // still reports -1 so the heart hides and the status message explains why.
 +        readonly property int liked: hasLikeResult && (backend.spotifyLiked >= 0 || !backend.spotifyBusy)
 +            ? backend.spotifyLiked : cachedLiked
++        // A save or remove is pending. The backend keeps the previous state (>= 0) while writing,
++        // and reports -1 during a status check.
++        readonly property bool likeWriting: hasLikeResult && backend.spotifyBusy && backend.spotifyLiked >= 0
 +        readonly property bool likeChecking: needsLikeCheck
 +            || (likeRequest > 0 && likeRequest === backend.spotifyRequest && backend.spotifyBusy)
 +        readonly property string likeStatus: (hasLikeResult || backend.spotifyNeedsSignIn) ? backend.spotifyStatus : ""
@@ -285,8 +288,8 @@ index 7c5f245..ab2563d 100644
 +            contentItem: Item {
 +                implicitWidth: Kirigami.Units.iconSizes.smallMedium
 +                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-+                // Dim only while the state is unknown, not during a background re-check.
-+                opacity: spotifyControls.liked >= 0 ? 1 : 0.5
++                // Dim while the state is unknown or a like/unlike is saving, not during a background re-check.
++                opacity: spotifyControls.liked >= 0 && !spotifyControls.likeWriting ? 1 : 0.5
 +
 +                Image {
 +                    anchors.centerIn: parent

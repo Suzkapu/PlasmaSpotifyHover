@@ -2,6 +2,8 @@
 
 #include "backend.h"
 
+#include <optional>
+
 #include <KLocalizedString>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -9,6 +11,7 @@
 #include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QDBusObjectPath>
+#include <QDir>
 #include <QFile>
 #include <QProcess>
 #include <QQmlEngine>
@@ -18,12 +21,20 @@
 
 namespace
 {
-// Reads the app ID from the Flatpak sandbox the process runs in, or returns an empty string.
-QString flatpakAppId(uint pid)
+// Reads the app ID from the Flatpak sandbox the process runs in. Returns an empty string when the
+// process is definitely not in a Flatpak, and nothing when that couldn't be determined.
+std::optional<QString> flatpakAppId(uint pid)
 {
-    QFile info(QStringLiteral("/proc/%1/root/.flatpak-info").arg(pid));
+    const QString root = QStringLiteral("/proc/%1/root").arg(pid);
+    QFile info(root + QStringLiteral("/.flatpak-info"));
     if (!info.open(QIODevice::ReadOnly | QIODevice::Text)) {
-        return {};
+        // A readable root without the file means a regular process. Anything else, such as the
+        // process exiting or a permission error, may succeed on a later try.
+        const QDir rootDir(root);
+        if (rootDir.exists() && rootDir.isReadable() && !info.exists()) {
+            return QString();
+        }
+        return std::nullopt;
     }
     bool inApplication = false;
     while (!info.atEnd()) {
@@ -34,7 +45,7 @@ QString flatpakAppId(uint pid)
             return line.mid(5);
         }
     }
-    return {};
+    return std::nullopt;
 }
 }
 
@@ -59,14 +70,21 @@ QObject *Backend::flatpakPlayer(QAbstractItemModel *players, const QString &appI
         if (pid == 0) {
             continue;
         }
+        // Only remember definite answers, so a failed read is retried on the next lookup.
         auto cached = m_flatpakAppIds.find(player);
-        if (cached == m_flatpakAppIds.end()) {
-            connect(player, &QObject::destroyed, this, [this, player] {
-                m_flatpakAppIds.remove(player);
-            });
-            cached = m_flatpakAppIds.insert(player, {pid, flatpakAppId(pid)});
-        } else if (cached->first != pid) {
-            *cached = {pid, flatpakAppId(pid)};
+        if (cached == m_flatpakAppIds.end() || cached->first != pid) {
+            const auto id = flatpakAppId(pid);
+            if (!id) {
+                continue;
+            }
+            if (cached == m_flatpakAppIds.end()) {
+                connect(player, &QObject::destroyed, this, [this, player] {
+                    m_flatpakAppIds.remove(player);
+                });
+                cached = m_flatpakAppIds.insert(player, {pid, *id});
+            } else {
+                *cached = {pid, *id};
+            }
         }
         if (cached->second == appId) {
             QQmlEngine::setObjectOwnership(player, QQmlEngine::CppOwnership);
