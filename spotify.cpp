@@ -64,6 +64,23 @@ QObject *Backend::flatpakPlayer(QAbstractItemModel *players, const QString &appI
     return nullptr;
 }
 
+int Backend::cachedSpotifyLiked(const QString &key) const
+{
+    return m_spotifyLikedCache.value(key, -1);
+}
+
+void Backend::rememberSpotifyLiked(const QString &key, int liked)
+{
+    if (key.isEmpty() || liked < 0 || liked > 1) {
+        return;
+    }
+    // Bound memory use over a long session; the cache only bridges the first Spotify round trip.
+    if (m_spotifyLikedCache.size() >= 500 && !m_spotifyLikedCache.contains(key)) {
+        m_spotifyLikedCache.clear();
+    }
+    m_spotifyLikedCache.insert(key, liked);
+}
+
 int Backend::requestSpotifyLike(const QString &playerName, const QString &title, const QString &artist, int desired)
 {
     if (m_spotifyBusy || m_spotifyNeedsSignIn || desired < -1 || desired > 1) {

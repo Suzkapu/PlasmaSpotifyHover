@@ -30,18 +30,19 @@ index 6848151..7ffdc1d 100644
                        Qt::Quick
                        Plasma::Activities
 diff --git a/applets/taskmanager/backend.h b/applets/taskmanager/backend.h
-index f95faee..e81f279 100644
+index f95faee..a769ef1 100644
 --- a/applets/taskmanager/backend.h
 +++ b/applets/taskmanager/backend.h
-@@ -8,6 +8,7 @@
+@@ -8,6 +8,8 @@
  
  #include <KConfigWatcher>
  
 +#include <QAbstractItemModel>
++#include <QHash>
  #include <QAction>
  #include <QObject>
  #include <QQuickItem>
-@@ -51,6 +52,22 @@ public:
+@@ -51,6 +53,25 @@ public:
      Q_PROPERTY(bool hasActiveTask READ hasActiveTask WRITE setHasActiveTask NOTIFY hasActiveTaskChanged)
      Q_PROPERTY(bool showsOnlyCurrentScreen READ showsOnlyCurrentScreen WRITE setShowsOnlyCurrentScreen NOTIFY showsOnlyCurrentScreenChanged)
  
@@ -60,11 +61,14 @@ index f95faee..e81f279 100644
 +    Q_INVOKABLE int requestSpotifyLike(const QString &playerName, const QString &title, const QString &artist, int desired);
 +    // Returns the MPRIS player whose D-Bus peer runs inside the given Flatpak app, or null.
 +    Q_INVOKABLE QObject *flatpakPlayer(QAbstractItemModel *players, const QString &appId) const;
++    // Last confirmed Liked Songs state per song, so a reopened tooltip can show the heart immediately.
++    Q_INVOKABLE int cachedSpotifyLiked(const QString &key) const;
++    Q_INVOKABLE void rememberSpotifyLiked(const QString &key, int liked);
 +
      explicit Backend(QObject *parent = nullptr);
      ~Backend() override;
  
-@@ -78,6 +95,9 @@ public:
+@@ -78,6 +99,9 @@ public:
      void setShowsOnlyCurrentScreen(bool shows);
  
  Q_SIGNALS:
@@ -74,7 +78,7 @@ index f95faee..e81f279 100644
      void addLauncher(const QUrl &url) const;
  
      void showAllPlaces();
-@@ -106,6 +126,14 @@ private:
+@@ -106,6 +130,15 @@ private:
  
      QVariantList systemSettingsActions(QObject *parent) const;
  
@@ -85,12 +89,13 @@ index f95faee..e81f279 100644
 +    int m_spotifyRequest = 0;
 +    int m_spotifyLiked = -1;
 +    QString m_spotifyStatus;
++    QHash<QString, int> m_spotifyLikedCache;
 +
      QActionGroup *m_actionGroup = nullptr;
      KActivities::Consumer *m_activitiesConsumer = nullptr;
  
 diff --git a/applets/taskmanager/qml/ToolTipInstance.qml b/applets/taskmanager/qml/ToolTipInstance.qml
-index 7c5f245..f7daf5b 100644
+index 7c5f245..4b57646 100644
 --- a/applets/taskmanager/qml/ToolTipInstance.qml
 +++ b/applets/taskmanager/qml/ToolTipInstance.qml
 @@ -18,6 +18,7 @@ import org.kde.plasma.plasmoid
@@ -101,7 +106,7 @@ index 7c5f245..f7daf5b 100644
  import org.kde.kirigami as Kirigami
  import org.kde.kwindowsystem
  
-@@ -377,6 +378,205 @@ ColumnLayout {
+@@ -377,6 +378,222 @@ ColumnLayout {
          source: "PlayerController.qml"
      }
  
@@ -120,11 +125,17 @@ index 7c5f245..f7daf5b 100644
 +        readonly property string likeKey: isSpotify && track.length > 0
 +            ? [player.objectName, artist, track].join("\n") : ""
 +        property string checkedLikeKey: ""
++        property int cachedLiked: -1
 +        property int trackRevision: 0
 +        property bool needsLikeCheck: true
 +        property int likeRequest: 0
 +        readonly property bool hasLikeResult: likeRequest > 0 && likeRequest === backend.spotifyRequest
-+        readonly property int liked: hasLikeResult ? backend.spotifyLiked : -1
++        // While a status check runs, show the last confirmed state for this song. A failed check
++        // still reports -1 so the heart hides and the status message explains why.
++        readonly property int liked: hasLikeResult && (backend.spotifyLiked >= 0 || !backend.spotifyBusy)
++            ? backend.spotifyLiked : cachedLiked
++        readonly property bool likeChecking: needsLikeCheck
++            || (likeRequest > 0 && likeRequest === backend.spotifyRequest && backend.spotifyBusy)
 +        readonly property string likeStatus: (hasLikeResult || backend.spotifyNeedsSignIn) ? backend.spotifyStatus : ""
 +
 +        // Only re-check Liked Songs for a different song. Plasma briefly hides the tooltip and
@@ -132,6 +143,7 @@ index 7c5f245..f7daf5b 100644
 +        onLikeKeyChanged: {
 +            if (likeKey.length > 0 && likeKey !== checkedLikeKey) {
 +                checkedLikeKey = likeKey;
++                cachedLiked = backend.cachedSpotifyLiked(likeKey);
 +                refreshLike();
 +            }
 +        }
@@ -154,6 +166,13 @@ index 7c5f245..f7daf5b 100644
 +            target: backend
 +            function onSpotifySignedIn() {
 +                spotifyControls.refreshLike();
++            }
++            function onSpotifyStatusChanged() {
++                if (spotifyControls.hasLikeResult && !backend.spotifyBusy && backend.spotifyLiked >= 0
++                        && spotifyControls.likeKey.length > 0) {
++                    spotifyControls.cachedLiked = backend.spotifyLiked;
++                    backend.rememberSpotifyLiked(spotifyControls.likeKey, backend.spotifyLiked);
++                }
 +            }
 +        }
 +
@@ -244,12 +263,15 @@ index 7c5f245..f7daf5b 100644
 +            id: heartButton
 +            Layout.minimumWidth: Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 2
 +            Layout.minimumHeight: Kirigami.Units.iconSizes.smallMedium + Kirigami.Units.smallSpacing * 2
-+            visible: seekSlider.visible && !backend.spotifyNeedsSignIn && spotifyControls.liked >= 0
++            // Keep the heart's space while the first check for a song runs, so the layout doesn't jump.
++            visible: seekSlider.visible && !backend.spotifyNeedsSignIn
++                && (spotifyControls.liked >= 0 || spotifyControls.likeChecking)
 +            // Draw the heart from inline SVG so its size doesn't depend on which fonts are installed.
 +            contentItem: Item {
 +                implicitWidth: Kirigami.Units.iconSizes.smallMedium
 +                implicitHeight: Kirigami.Units.iconSizes.smallMedium
-+                opacity: heartButton.enabled ? 1 : 0.5
++                // Dim only while the state is unknown, not during a background re-check.
++                opacity: spotifyControls.liked >= 0 ? 1 : 0.5
 +
 +                Image {
 +                    anchors.centerIn: parent
