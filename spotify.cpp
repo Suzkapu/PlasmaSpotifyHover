@@ -38,7 +38,7 @@ QString flatpakAppId(uint pid)
 }
 }
 
-QObject *Backend::flatpakPlayer(QAbstractItemModel *players, const QString &appId) const
+QObject *Backend::flatpakPlayer(QAbstractItemModel *players, const QString &appId)
 {
     if (!players || appId.isEmpty()) {
         return nullptr;
@@ -56,7 +56,19 @@ QObject *Backend::flatpakPlayer(QAbstractItemModel *players, const QString &appI
         }
         auto *player = index.data(containerRole).value<QObject *>();
         const uint pid = player ? player->property("instancePid").toUInt() : 0;
-        if (pid > 0 && flatpakAppId(pid) == appId) {
+        if (pid == 0) {
+            continue;
+        }
+        auto cached = m_flatpakAppIds.find(player);
+        if (cached == m_flatpakAppIds.end()) {
+            connect(player, &QObject::destroyed, this, [this, player] {
+                m_flatpakAppIds.remove(player);
+            });
+            cached = m_flatpakAppIds.insert(player, {pid, flatpakAppId(pid)});
+        } else if (cached->first != pid) {
+            *cached = {pid, flatpakAppId(pid)};
+        }
+        if (cached->second == appId) {
             QQmlEngine::setObjectOwnership(player, QQmlEngine::CppOwnership);
             return player;
         }
