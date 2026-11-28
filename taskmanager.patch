@@ -85,7 +85,7 @@ index 7c5f245..7232aca 100644
  import org.kde.kirigami as Kirigami
  import org.kde.kwindowsystem
  
-@@ -377,6 +378,177 @@ ColumnLayout {
+@@ -377,6 +378,179 @@ ColumnLayout {
          source: "PlayerController.qml"
      }
  
@@ -219,6 +219,8 @@ index 7c5f245..7232aca 100644
 +            Layout.minimumWidth: Kirigami.Units.iconSizes.medium + Kirigami.Units.smallSpacing * 2
 +            Layout.minimumHeight: Kirigami.Units.iconSizes.medium + Kirigami.Units.smallSpacing * 2
 +            font.pixelSize: Kirigami.Units.iconSizes.medium
++            // Draw both hearts from one font so the outline matches the filled heart's size.
++            font.family: "Noto Sans Symbols 2"
 +            visible: seekSlider.visible && !backend.spotifyNeedsSignIn && spotifyControls.liked >= 0
 +            text: spotifyControls.liked === 1 ? "♥" : "♡"
 +            enabled: spotifyControls.track.length > 0 && !spotifyControls.needsLikeCheck && !backend.spotifyBusy
@@ -263,3 +265,19 @@ index 7c5f245..7232aca 100644
      // Volume controls
      Loader {
          id: volumeControls
+diff --git a/applets/taskmanager/qml/ToolTipDelegate.qml b/applets/taskmanager/qml/ToolTipDelegate.qml
+index 62ae305..d7354d7 100644
+--- a/applets/taskmanager/qml/ToolTipDelegate.qml
++++ b/applets/taskmanager/qml/ToolTipDelegate.qml
+@@ -56,7 +56,11 @@ Loader {
+     readonly property int tooltipInstanceMaximumWidth: Kirigami.Units.gridUnit * 16
+ 
+     // These properties are required to make tooltip interactive when there is a player but no window is present.
++    // Flatpak Spotify reports desktop entry "spotify" from behind a D-Bus proxy, so neither
++    // the com.spotify.Client launcher nor the PID matches. Retry with the native entry name.
+     readonly property Mpris.PlayerContainer playerData: mpris2Source.playerForLauncherUrl(launcherUrl, pidParent)
++        ?? (launcherUrl.toString().toLowerCase().endsWith("com.spotify.client.desktop")
++            ? mpris2Source.playerForLauncherUrl("applications:spotify.desktop", 0) : null)
+ 
+     LayoutMirroring.enabled: Application.layoutDirection === Qt.RightToLeft
+     LayoutMirroring.childrenInherit: true
