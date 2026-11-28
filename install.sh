@@ -6,6 +6,7 @@ data_dir="${XDG_DATA_HOME:-$HOME/.local/share}/plasma-spotify-hover"
 drop_in="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/plasma-plasmashell.service.d/90-spotify-hover.conf"
 
 source ./plasma-versions.sh
+source ./dependencies.sh
 
 publish_plugin() {
     local key=$1 plugin_dir temp
@@ -33,6 +34,8 @@ case "${1:-enable}" in
                 exit 1
             fi
         done
+        check_plasma_version
+        ensure_build_dependencies
         publish_plugin "$(plasma_key)"
 
         auth_command=connect
@@ -58,11 +61,17 @@ case "${1:-enable}" in
         fi
         exit 0
         ;;
-    disable)
+    disable|uninstall)
         rm -f -- "$drop_in"
+        systemctl --user stop plasma-spotify-hover-rebuild.service 2>/dev/null || true
+        if [[ "$1" == uninstall ]]; then
+            rm -rf -- "$data_dir/builds"
+            rm -f -- "$data_dir/plugins/plasma/applets/org.kde.plasma.taskmanager.so" \
+                "$data_dir/launch-plasma.sh" "$data_dir/plasma-versions.sh" "$data_dir/spotify-library.py"
+        fi
         ;;
     *)
-        echo "Usage: $0 [enable|reconnect|disable]" >&2
+        echo "Usage: $0 [enable|reconnect|disable|uninstall]" >&2
         exit 2
         ;;
 esac

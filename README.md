@@ -2,7 +2,7 @@
 
 A patch for KDE Plasma Desktop that adds a timeline and a heart to the existing Spotify taskbar hover preview. The timeline uses the MPRIS player Plasma already matches to the task. Click or drag to seek, or use the arrow keys when the slider has focus. A filled heart means the song is in your Spotify Liked Songs. Click the outline to save it or the filled heart to remove it.
 
-## Install on CachyOS
+## Install on Arch, Fedora, or Debian
 
 From this project directory, run:
 
@@ -10,7 +10,9 @@ From this project directory, run:
 ./install.sh
 ```
 
-The installer builds the plugin against your installed Plasma version. It opens your [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) for first-time setup. Create or select an app with Web API access, add the loopback redirect URI printed in the terminal, and paste the app’s Client ID into the installer. Spotify requires Premium for Development Mode app owners.
+Use a KDE session managed by `plasma-plasmashell.service` with matching Plasma Desktop and Workspace release series, Plasma 6.7 or newer, Qt 6.10 or newer, and KDE Frameworks 6.26 or newer. Debian 13’s stock Plasma 6.3 is too old.
+
+The installer detects the distro, checks which build dependencies are installed, and passes only the missing ones to pacman, DNF, or APT. The package manager will ask before installing them. The installer records the directly requested packages it added in `$XDG_DATA_HOME/plasma-spotify-hover/build-dependencies-installed` (default `~/.local/share`). It then builds the plugin against your installed Plasma Desktop release. It opens your [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) for first-time setup. Create or select an app with Web API access, add the loopback redirect URI printed in the terminal, and paste the app’s Client ID into the installer. Spotify requires Premium for Development Mode app owners.
 
 The installer then opens Spotify’s consent page. Approve library access in your browser. After authorization succeeds, the installer puts the helper and plugin in your user data directory, enables the override, and restarts Plasma. The panel and desktop may briefly disappear during the restart. The installer reuses your existing Client ID and asks for library read access once if you are upgrading from the save-only version. If your Spotify session expires, click the sign-in button that replaces the heart in the hover preview. Finish signing in and approving access in your browser. The heart returns when the preview refreshes your Liked Songs status. To configure a different developer app, run `./install.sh reconnect`.
 
@@ -20,15 +22,15 @@ Play a song and hover over the Spotify taskbar entry. Keep **Show media and volu
 
 Keep this checkout in place after installing. On the next Plasma start after a tracked package changes, the launcher starts KDE’s stock panel and rebuilds the plugin in the background against the matching upstream KDE tag. If the build succeeds, Plasma reloads once to load the new plugin. If the patch no longer applies or the build fails, the stock panel stays active. See rebuild logs with `journalctl --user -u plasma-spotify-hover-rebuild.service`.
 
-Tested with Plasma 6.8.3 on CachyOS and the standard `plasma-plasmashell.service` user unit. Rebuilding requires network access for uncached source tags, Git, CMake, Ninja, a C++ compiler, and the Qt and KDE libraries listed in [CMakeLists.txt](CMakeLists.txt). If Extra CMake Modules is missing, the builder fetches the matching KDE Frameworks release into the checkout’s build directory.
+Built on CachyOS with Plasma 6.8.3. The patch also applies to upstream Plasma 6.7.4. Fedora and Debian installer paths were checked with simulated package-manager responses. Rebuilding requires network access for uncached source tags, Git, CMake, Ninja, a C++ compiler, and the Qt and KDE libraries listed in [CMakeLists.txt](CMakeLists.txt). On Arch, if Extra CMake Modules is missing, the builder fetches the matching KDE Frameworks release into the checkout’s build directory.
 
-## Disable
+## Uninstall
 
 ```sh
-./install.sh disable
+./install.sh uninstall
 ```
 
-This removes the Plasma service override and reloads the shell. The Spotify refresh token lives in a user-only file called `spotify.json` under `${XDG_CONFIG_HOME:-~/.config}/plasma-spotify-hover/`. Remove it or revoke access in Spotify account settings to disconnect the account.
+This removes the Plasma service override and installed plugin files, stops any background rebuild, and reloads KDE’s stock panel. System packages and the dependency record are retained because other software may use them. Use `./install.sh disable` to restore the stock panel while keeping the plugin files. The Spotify refresh token lives in a user-only file called `spotify.json` under `${XDG_CONFIG_HOME:-~/.config}/plasma-spotify-hover/`. Remove it or revoke access in Spotify account settings to disconnect the account.
 
 ## Implementation notes
 

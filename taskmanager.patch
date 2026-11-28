@@ -22,10 +22,7 @@ diff --git a/applets/taskmanager/backend.h b/applets/taskmanager/backend.h
 index f95faee..ae72252 100644
 --- a/applets/taskmanager/backend.h
 +++ b/applets/taskmanager/backend.h
-@@ -51,6 +51,20 @@ public:
-     Q_PROPERTY(bool hasActiveTask READ hasActiveTask WRITE setHasActiveTask NOTIFY hasActiveTaskChanged)
-     Q_PROPERTY(bool showsOnlyCurrentScreen READ showsOnlyCurrentScreen WRITE setShowsOnlyCurrentScreen NOTIFY showsOnlyCurrentScreenChanged)
- 
+@@ -54,3 +54,17 @@ public:
 +    Q_PROPERTY(bool spotifyBusy READ spotifyBusy NOTIFY spotifyStatusChanged)
 +    Q_PROPERTY(bool spotifyNeedsSignIn READ spotifyNeedsSignIn NOTIFY spotifyStatusChanged)
 +    Q_PROPERTY(int spotifyRequest READ spotifyRequest NOTIFY spotifyStatusChanged)
@@ -43,9 +40,7 @@ index f95faee..ae72252 100644
      explicit Backend(QObject *parent = nullptr);
      ~Backend() override;
  
-@@ -78,6 +92,9 @@ public:
-     void setShowsOnlyCurrentScreen(bool shows);
- 
+@@ -80,4 +94,7 @@ public:
  Q_SIGNALS:
 +    void spotifyStatusChanged();
 +    void spotifySignedIn();
@@ -53,8 +48,7 @@ index f95faee..ae72252 100644
      void addLauncher(const QUrl &url) const;
  
      void showAllPlaces();
-@@ -106,6 +123,14 @@ private:
- 
+@@ -107,5 +124,13 @@ private:
      QVariantList systemSettingsActions(QObject *parent) const;
  
 +    void finishSpotifyRequest(int liked, const QString &message = {});

@@ -8,12 +8,9 @@ if (( $# > 1 )); then
     exit 2
 fi
 
+check_plasma_version
 key=$(plasma_key)
 version=$(plasma_version plasma-desktop)
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$version" != "$(plasma_version plasma-workspace)" ]]; then
-    echo "Install matching Plasma Desktop and Workspace releases before building." >&2
-    exit 1
-fi
 
 mkdir -p build
 exec 9>build/build.lock
@@ -45,7 +42,7 @@ if ! (cd "$source_dir" && GIT_CEILING_DIRECTORIES="$PWD/.." git apply "$OLDPWD/t
     exit 1
 fi
 
-if [[ -z "${ECM_DIR:-}" && ! -f /usr/share/ECM/cmake/ECMConfig.cmake ]]; then
+if [[ "$(plasma_distro)" == arch && -z "${ECM_DIR:-}" && ! -f /usr/share/ECM/cmake/ECMConfig.cmake ]]; then
     frameworks=$(plasma_version kconfig)
     ecm="$PWD/build/ecm-$frameworks"
     if [[ ! -f "$ecm/install/share/ECM/cmake/ECMConfig.cmake" ]]; then
@@ -59,5 +56,5 @@ if [[ -z "${ECM_DIR:-}" && ! -f /usr/share/ECM/cmake/ECMConfig.cmake ]]; then
     export ECM_DIR="$ecm/install/share/ECM/cmake"
 fi
 
-cmake -S "$source_dir" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release -DEXPECTED_PLASMA_VERSION="$version" -DECM_DIR="${ECM_DIR:-/usr/share/ECM/cmake}"
+cmake -S "$source_dir" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release ${ECM_DIR:+-DECM_DIR="$ECM_DIR"}
 cmake --build "$build_dir" --parallel "${BUILD_JOBS:-4}"
