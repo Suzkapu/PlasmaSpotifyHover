@@ -42,6 +42,7 @@ case "${1:-enable}" in
         if [[ "${1:-}" == reconnect ]]; then
             auth_command=reconnect
         fi
+        echo "Checking Spotify authorization…"
         python3 spotify-library.py "$auth_command"
 
         install -Dm644 spotify-library.py "$data_dir/spotify-library.py"
@@ -75,6 +76,7 @@ case "${1:-enable}" in
         exit 2
         ;;
 esac
+echo "Applying the Plasma service configuration…"
 systemctl --user daemon-reload
 systemctl --user restart plasma-plasmashell.service
 echo "Plasma reloaded."

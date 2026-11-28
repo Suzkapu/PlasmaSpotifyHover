@@ -56,5 +56,15 @@ if [[ "$(plasma_distro)" == arch && -z "${ECM_DIR:-}" && ! -f /usr/share/ECM/cma
     export ECM_DIR="$ecm/install/share/ECM/cmake"
 fi
 
-cmake -S "$source_dir" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release ${ECM_DIR:+-DECM_DIR="$ECM_DIR"}
-cmake --build "$build_dir" --parallel "${BUILD_JOBS:-4}"
+printf 'Configuring the Task Manager plugin for Plasma %s…\n' "$version"
+if ! cmake -S "$source_dir" -B "$build_dir" -G Ninja -DCMAKE_BUILD_TYPE=Release ${ECM_DIR:+-DECM_DIR="$ECM_DIR"}; then
+    echo "Plasma Spotify Hover stopped during CMake configuration." >&2
+    exit 1
+fi
+
+printf 'Compiling the Task Manager plugin…\n'
+if ! cmake --build "$build_dir" --parallel "${BUILD_JOBS:-4}"; then
+    echo "Plasma Spotify Hover stopped during compilation." >&2
+    exit 1
+fi
+printf 'Task Manager plugin built successfully.\n'
