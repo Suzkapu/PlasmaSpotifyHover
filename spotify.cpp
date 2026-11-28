@@ -9,12 +9,62 @@
 #include <QDBusPendingReply>
 #include <QDBusVariant>
 #include <QDBusObjectPath>
+#include <QFile>
 #include <QProcess>
+#include <QQmlEngine>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
 
-int Backend::requestSpotifyLike(const QString &title, const QString &artist, int desired)
+namespace
+{
+// Reads the app ID from the Flatpak sandbox the process runs in, or returns an empty string.
+QString flatpakAppId(uint pid)
+{
+    QFile info(QStringLiteral("/proc/%1/root/.flatpak-info").arg(pid));
+    if (!info.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return {};
+    }
+    bool inApplication = false;
+    while (!info.atEnd()) {
+        const auto line = QString::fromUtf8(info.readLine()).trimmed();
+        if (line.startsWith(u'[')) {
+            inApplication = line == QLatin1String("[Application]");
+        } else if (inApplication && line.startsWith(QLatin1String("name="))) {
+            return line.mid(5);
+        }
+    }
+    return {};
+}
+}
+
+QObject *Backend::flatpakPlayer(QAbstractItemModel *players, const QString &appId) const
+{
+    if (!players || appId.isEmpty()) {
+        return nullptr;
+    }
+    const auto roles = players->roleNames();
+    const int containerRole = roles.key("container", -1);
+    const int multiplexerRole = roles.key("isMultiplexer", -1);
+    if (containerRole < 0) {
+        return nullptr;
+    }
+    for (int row = 0; row < players->rowCount(); ++row) {
+        const auto index = players->index(row, 0);
+        if (multiplexerRole >= 0 && index.data(multiplexerRole).toBool()) {
+            continue;
+        }
+        auto *player = index.data(containerRole).value<QObject *>();
+        const uint pid = player ? player->property("instancePid").toUInt() : 0;
+        if (pid > 0 && flatpakAppId(pid) == appId) {
+            QQmlEngine::setObjectOwnership(player, QQmlEngine::CppOwnership);
+            return player;
+        }
+    }
+    return nullptr;
+}
+
+int Backend::requestSpotifyLike(const QString &playerName, const QString &title, const QString &artist, int desired)
 {
     if (m_spotifyBusy || m_spotifyNeedsSignIn || desired < -1 || desired > 1) {
         return 0;
@@ -26,7 +76,11 @@ int Backend::requestSpotifyLike(const QString &title, const QString &artist, int
     m_spotifyStatus.clear();
     Q_EMIT spotifyStatusChanged();
 
-    auto request = QDBusMessage::createMethodCall(QStringLiteral("org.mpris.MediaPlayer2.spotify"),
+    // Read the track from the player shown in this tooltip, not whichever Spotify owns the default name.
+    static const QRegularExpression playerPattern(QStringLiteral("^spotify(?:\\.[A-Za-z0-9_]+)*$"));
+    const auto service = QStringLiteral("org.mpris.MediaPlayer2.")
+        + (playerPattern.match(playerName).hasMatch() ? playerName : QStringLiteral("spotify"));
+    auto request = QDBusMessage::createMethodCall(service,
                                                   QStringLiteral("/org/mpris/MediaPlayer2"),
                                                   QStringLiteral("org.freedesktop.DBus.Properties"),
                                                   QStringLiteral("Get"));
