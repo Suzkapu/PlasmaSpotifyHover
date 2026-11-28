@@ -276,8 +276,8 @@ index 62ae305..d7354d7 100644
 +    // Flatpak Spotify reports desktop entry "spotify" from behind a D-Bus proxy, so neither
 +    // the com.spotify.Client launcher nor the PID matches. Retry with the native entry name.
      readonly property Mpris.PlayerContainer playerData: mpris2Source.playerForLauncherUrl(launcherUrl, pidParent)
-+        ?? (launcherUrl.toString().toLowerCase().endsWith("com.spotify.client.desktop")
-+            ? mpris2Source.playerForLauncherUrl("applications:spotify.desktop", 0) : null)
++        ?? (launcherUrl.toString().split("?")[0].toLowerCase().endsWith("com.spotify.client.desktop")
++            ? mpris2Source.playerForLauncherUrl("applications:spotify.desktop", pidParent) : null)
  
      LayoutMirroring.enabled: Application.layoutDirection === Qt.RightToLeft
      LayoutMirroring.childrenInherit: true
