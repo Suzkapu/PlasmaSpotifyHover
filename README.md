@@ -1,6 +1,6 @@
 # Plasma Spotify Hover
 
-A patch for KDE Plasma Desktop that adds a timeline and a heart to the existing Spotify taskbar hover preview. The timeline uses the MPRIS player Plasma already matches to the task. Click or drag to seek, or use the arrow keys when the slider has focus. A filled heart means the song is in your Spotify Liked Songs. Click the outline to save it or the filled heart to remove it.
+A patch for KDE Plasma Desktop that adds a timeline and a heart to the existing Spotify taskbar hover preview. The timeline uses the MPRIS player Plasma already matches to the task, or for Flatpak Spotify, which Plasma can’t match itself, the player running in the `com.spotify.Client` sandbox. Click or drag to seek, or use the arrow keys when the slider has focus. A filled heart means the song is in your Spotify Liked Songs. Click the outline to save it or the filled heart to remove it. The heart is dimmed while its first status check for a song runs or while a change is saving.
 
 ## Install on Arch, Fedora, or Debian
 
@@ -16,7 +16,7 @@ The installer detects the distro, checks which build dependencies are installed,
 
 The installer then opens Spotify’s consent page. Approve library access in your browser. After authorization succeeds, the installer puts the helper and plugin in your user data directory, enables the override, and restarts Plasma. The panel and desktop may briefly disappear during the restart. The installer reuses your existing Client ID and asks for library read access once if you are upgrading from the save-only version. If your Spotify session expires, click the sign-in button that replaces the heart in the hover preview. Finish signing in and approving access in your browser. The heart returns when the preview refreshes your Liked Songs status. To configure a different developer app, run `./install.sh reconnect`.
 
-Play a song and hover over the Spotify taskbar entry. Keep **Show media and volume controls in tooltip** enabled in Task Manager settings. Seeking works locally. The heart targets tracks in the native Spotify Linux client. Local files, ads, and episodes may lack a usable track URI.
+Play a song and hover over the Spotify taskbar entry. Keep **Show media and volume controls in tooltip** enabled in Task Manager settings. Seeking works locally. The timeline and heart work with the native Spotify Linux client and the Flathub Flatpak (`com.spotify.Client`). Local files, ads, and episodes may lack a usable track URI.
 
 ## Plasma upgrades
 
@@ -35,6 +35,7 @@ This removes the Plasma service override and installed plugin files, stops any b
 ## Implementation notes
 
 - Plasma packages the QML tooltip in a compiled Task Manager plugin shared by Task Manager and Icons-Only Task Manager. The patch applies to the [matching KDE source](https://github.com/KDE/plasma-desktop/tree/v6.8.2/applets/taskmanager).
+- Flatpak Spotify reports the MPRIS desktop entry `spotify` through `xdg-dbus-proxy`, so Plasma can’t match it to the `com.spotify.Client` task by name or PID. The plugin then picks the player whose D-Bus peer has `name=com.spotify.Client` in `/proc/<pid>/root/.flatpak-info`, so a native client running at the same time is never chosen.
 - Seeking follows KDE’s [Media Controller implementation](https://github.com/KDE/plasma-workspace/blob/v6.8.2/applets/mediacontroller/ExpandedRepresentation.qml) and the [MPRIS interface](https://specifications.freedesktop.org/mpris/latest/Player_Interface.html).
 - The [Spotify library status API](https://developer.spotify.com/documentation/web-api/reference/check-library-contains) supplies the heart state. The [remove endpoint](https://developer.spotify.com/documentation/web-api/reference/remove-library-items) handles unliking. The GNOME [Spotify Controller](https://github.com/NarkAgni/spotify-controller/blob/640d3f6a5fe26e78bb75a58c64538ec1804ca7e0/core/playlist.js) was reviewed for comparison. Its heart stores favorites locally. This project implements the account save using Spotify’s [Save Items to Library](https://developer.spotify.com/documentation/web-api/reference/save-library-items) endpoint.
 
